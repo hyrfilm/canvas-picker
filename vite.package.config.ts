@@ -9,6 +9,7 @@ export default defineConfig({
     lib: {
       entry: {
         index: resolve(import.meta.dirname, 'src/index.ts'),
+        testing: resolve(import.meta.dirname, 'src/testing.ts'),
         'index-buffer': resolve(import.meta.dirname, 'src/index-buffer.ts'),
       },
       formats: ['es'],

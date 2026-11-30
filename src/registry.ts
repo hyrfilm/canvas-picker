@@ -3,6 +3,7 @@ import {
   SCRAMBLE,
   UNSCRAMBLE,
   createInternalIndexPicker,
+  decodePixel,
   type InternalIndexPicker,
   type Shape,
 } from './color-index.js'
@@ -90,6 +91,7 @@ export function createRegistry<T>(
     get width() { return width },
     get height() { return height },
     get version() { return version },
+    targets: () => shapes.keys(),
 
     // Later ids are drawn on top of earlier ones.
     set(id: T, shape: Shape) {
@@ -145,6 +147,20 @@ export function createRegistry<T>(
       if (!entry) return undefined
       if (!verify) return entry[0]
       return target.coverage(entry[1], x, y) >= 128 ? entry[0] : undefined
+    },
+
+    findPixel<P>(id: T, accept: (x: number, y: number) => P | undefined): P | undefined {
+      if (!shapes.has(id)) return undefined
+      const target = redraw()
+      const slot = ordered.findIndex(entry => entry !== undefined
+        && (entry[0] === id || Object.is(entry[0], id)))
+      const index = Math.imul(slot + 1, SCRAMBLE) & INDEX_MASK
+      const { data } = target.ctx.getImageData(0, 0, width, height)
+      for (let pixel = 0; pixel < data.length / 4; pixel++) {
+        if (decodePixel(data, pixel) !== index) continue
+        const point = accept(pixel % width + 0.5, Math.floor(pixel / width) + 0.5)
+        if (point !== undefined) return point
+      }
     },
 
     // Release offscreen canvas backing stores on disposal.

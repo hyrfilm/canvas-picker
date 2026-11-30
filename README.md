@@ -85,6 +85,36 @@ The default coordinate mapping handles borders, padding, `content-box`/`border-b
 
 TypeScript defaults to string IDs. Use `createPicker<MyNode>(canvas)` for model objects. Keys follow JavaScript `Map` equality (SameValueZero). Reuse the same object instance across renders, or use a stable primitive ID. Empty space returns `undefined`.
 
+## Finding shapes by ID
+
+Use the optional `@hyrfilm/canvas-picker/testing` entry point to resolve a target and find a point for browser automation. String targets are IDs by default. Supply `getId` to reuse IDs from model objects or to give individual controls a different name. IDs are resolved against the current registrations and must be unique within the picker.
+
+```ts
+import { createLookup, findClientPoint } from '@hyrfilm/canvas-picker/testing'
+
+const lookup = createLookup(picker, {
+  getId: target => typeof target === 'string' ? target : target.id,
+})
+
+// Expose this function from your app's browser test setup.
+function pointFor(id: string) {
+  const target = lookup.getTarget(id)
+  return target === undefined ? undefined : findClientPoint(picker, target)
+}
+```
+
+With Playwright, call that function inside the page, then use the returned coordinates with `page.mouse`.
+
+```ts
+const point = await page.evaluate(() => window.canvasTest.pointFor('reset'))
+if (!point) throw new Error('Reset control has no visible hit point')
+await page.mouse.click(point.x, point.y)
+```
+
+Here, `window.canvasTest` is an example bridge supplied by the app's test setup. Scroll the canvas into view before resolving a point and resolve again after layout or geometry changes.
+
+`findClientPoint` uses the default canvas coordinate mapping and checks that the canvas receives input at the candidate point. It returns `undefined` when it finds no usable pixel. Use `findPoint(picker, target)` for shape-space coordinates when supplying a custom `mapPoint` or using a picker without a DOM canvas. Both helpers search the current pick buffer by pixel and confirm candidates with the normal picker.
+
 ## Lower-level picking
 
 Import `createIndexPicker` and `canvasPoint` from `@hyrfilm/canvas-picker/index-buffer` for direct numeric-index drawing and pixel reads:

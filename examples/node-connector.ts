@@ -1,15 +1,13 @@
 import { createPicker, filled, type Point } from '../src/index.js'
+import { selectPort, type ConnectionState, type Port } from './connection-model.ts'
 
 const canvas = document.querySelector<HTMLCanvasElement>('#connector-field')!
 const status = document.querySelector<HTMLOutputElement>('#connector-status')!
 const clear = document.querySelector<HTMLButtonElement>('#clear-connections')!
 const ctx = canvas.getContext('2d')!
-const picker = createPicker<Port>(canvas, { canDrag: () => false })
+export const picker = createPicker<Port>(canvas, { canDrag: () => false })
 const dark = matchMedia('(prefers-color-scheme: dark)')
 const palette = ['#b5caaa', '#d8b78e', '#cba5a0', '#9dbfc0', '#b6afd0', '#9eabbf']
-
-type Port = Point & { node: number; kind: 'inlet' | 'outlet' }
-type Connection = { from: Port; to: Port }
 
 const randomInt = (min: number, max: number) => min + Math.floor(Math.random() * (max - min + 1))
 const slots = Array.from({ length: 12 }, (_, i) => i)
@@ -20,9 +18,11 @@ for (let i = slots.length - 1; i > 0; i--) {
   slots[j] = slot
 }
 
-const nodes = slots.slice(0, randomInt(7, 12)).map(slot => {
+const nodes = slots.slice(0, randomInt(7, 12)).map((slot, nodeIndex) => {
   const ports = (kind: Port['kind']): Port[] =>
-    Array.from({ length: randomInt(1, 5) }, () => ({ node: slot, kind, x: 0, y: 0 }))
+    Array.from({ length: randomInt(1, 5) }, (_, portIndex) => ({
+      id: `node-${nodeIndex + 1}-${kind}-${portIndex + 1}`, node: slot, kind, x: 0, y: 0,
+    }))
 
   return {
     slot,
@@ -36,10 +36,9 @@ const nodes = slots.slice(0, randomInt(7, 12)).map(slot => {
 })
 
 let width = 1, height = 1
-let source: Port | undefined
 let hovered: Port | undefined
 let pointer: Point | undefined
-const connections: Connection[] = []
+const state: ConnectionState = { connections: [] }
 
 function cable(from: Point, to: Point, colour: string, preview = false) {
   // Longer cables hang lower. The handles leave the outlet downwards and
@@ -58,6 +57,7 @@ function cable(from: Point, to: Point, colour: string, preview = false) {
 }
 
 function render() {
+  const { source, connections } = state
   const wire = dark.matches ? '#9bc7ba' : '#416d62'
   const edge = dark.matches ? '#1d2b28' : '#46564e'
   const inletFill = dark.matches ? '#eef5ef' : '#fbfaf6'
@@ -142,6 +142,7 @@ function resize() {
 }
 
 function updateStatus(message?: string) {
+  const { source, connections } = state
   const count = connections.length
   status.textContent = message ?? (source ? 'Choose an inlet on another node.' : `${count} connection${count === 1 ? '' : 's'}`)
   clear.disabled = !count && !source
@@ -152,23 +153,12 @@ picker.on('move', ({ target, x, y }) => { hovered = target; pointer = { x, y }; 
 canvas.addEventListener('pointerleave', () => { hovered = pointer = undefined; render() })
 picker.on('click', ({ target, x, y }) => {
   pointer = { x, y }
-  if (!target) source = undefined
-  else if (target.kind === 'outlet') source = source === target ? undefined : target
-  else if (source) {
-    if (source.node === target.node) {
-      updateStatus('Choose an inlet on a different node.')
-      return
-    }
-    const from = source
-    if (!connections.some(connection => connection.from === from && connection.to === target)) connections.push({ from, to: target })
-    source = undefined
-  }
-  updateStatus()
+  updateStatus(selectPort(state, target))
 })
 canvas.addEventListener('keydown', event => {
-  if (event.key === 'Escape') { source = undefined; updateStatus() }
+  if (event.key === 'Escape') { state.source = undefined; updateStatus() }
 })
-clear.addEventListener('click', () => { source = undefined; connections.length = 0; updateStatus() })
+clear.addEventListener('click', () => { state.source = undefined; state.connections.length = 0; updateStatus() })
 dark.addEventListener('change', render)
 
 new ResizeObserver(() => {

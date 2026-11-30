@@ -212,8 +212,10 @@ export function createPicker<T extends Key = string>(source: HTMLCanvasElement |
       if (!Number.isFinite(scaleX) || !Number.isFinite(scaleY)) return undefined
 
       return registry.findPixel(target, (x, y) => {
-        const clientX = rect.left + (x - start.x) * scaleX
-        const clientY = rect.top + (y - start.y) * scaleY
+        // Browsers can drop fractional coordinates on click events.
+        // Verify the same whole CSS pixel the click handler will receive.
+        const clientX = Math.round(rect.left + (x - start.x) * scaleX)
+        const clientY = Math.round(rect.top + (y - start.y) * scaleY)
         const root = canvas.getRootNode()
         const hitElement = root instanceof ShadowRoot ? root.elementFromPoint(clientX, clientY)
           : canvas.ownerDocument.elementFromPoint(clientX, clientY)

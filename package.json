@@ -13,11 +13,13 @@
     "test:coverage": "vitest run --coverage",
     "test:watch": "vitest",
     "build:package": "vite build --config vite.package.config.ts && tsc -p tsconfig.package.json",
-    "prepack": "npm run build:package"
+    "prepack": "npm run build:package",
+    "test:examples": "node --test test/examples/connection.unit.mjs test/examples/gallery.e2e.mjs"
   },
   "devDependencies": {
     "@vitest/browser-playwright": "^5.1.0",
     "@vitest/coverage-v8": "^5.1.0",
+    "playwright": "^1.65.1",
     "typescript": "~7.0.2",
     "vite": "^8.3.6",
     "vitest": "^5.1.0"

@@ -1,10 +1,12 @@
 // Run `npm run dev`, then open the gallery at /#basics.
 // Each example uses its own canvas and picker. They share only the visible shapes.
 import { createIndexPicker } from '../src/index-buffer.js'
-import { createPicker, filled } from '../src/index.js'
+import { createPicker, filled, type CanvasPicker } from '../src/index.js'
 
 const rectangle = new Path2D()
 rectangle.rect(20, 25, 80, 70)
+
+export let shapeIdPicker: CanvasPicker<string>
 
 const circle = new Path2D()
 circle.arc(170, 60, 30, 0, Math.PI * 2)
@@ -48,7 +50,7 @@ function drawShapes(canvas: HTMLCanvasElement) {
   const output = document.querySelector<HTMLOutputElement>('#ids-result')!
   drawShapes(canvas)
 
-  const ids = createPicker(canvas)
+  const ids = shapeIdPicker = createPicker(canvas)
   ids.set('rectangle', filled(rectangle))
   ids.set('circle', filled(circle))
 

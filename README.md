@@ -113,7 +113,7 @@ await page.mouse.click(point.x, point.y)
 
 Here, `window.canvasTest` is an example bridge supplied by the app's test setup. Scroll the canvas into view before resolving a point and resolve again after layout or geometry changes.
 
-`findClientPoint` uses the default canvas coordinate mapping and checks that the canvas receives input at the candidate point. It returns `undefined` when it finds no usable pixel. Use `findPoint(picker, target)` for shape-space coordinates when supplying a custom `mapPoint` or using a picker without a DOM canvas. Both helpers search the current pick buffer by pixel and confirm candidates with the normal picker.
+`findClientPoint` automatically handles CSS resizing and device pixel ratio with the default mapping. It verifies a whole CSS pixel where the canvas receives input and the picker hits the target. It returns `undefined` when it finds no usable pixel. Use `findPoint(picker, target)` for shape-space coordinates when supplying a custom `mapPoint` or using a picker without a DOM canvas. Both helpers search the current pick buffer by pixel and confirm candidates with the normal picker.
 
 ## Lower-level picking
 
@@ -140,6 +140,13 @@ Run `npm ci` and `npm run dev` in the repository.
 Open the Vite URL for the moving circles, node connector, picking playground, beginner examples, and browser checks. The beginner examples' source is in [examples/basic.ts](examples/basic.ts).
 
 `npm test` runs the Chromium tests. Set `CHROME_BIN` to use a local Chromium executable. `npm run build` builds the gallery into `dist/`. `npm run build:package` emits the library and its declarations into `build/package/`. Packing or publishing runs the package build automatically.
+
+## Testing the examples
+
+Run `npm run test:examples` with Node.js 24 and Chrome. Set `CHROME_BIN` to use a local Chromium executable.
+
+- [Connector unit tests](test/examples/connection.unit.mjs) call the same selection logic as the canvas click handler. They check invalid connections, duplicate connections, and clearing a selection without launching a browser.
+- [Gallery Playwright tests](test/examples/gallery.e2e.mjs) open the real gallery and click shapes by their existing string keys or object IDs. They verify the on-page result, including after CSS resizing. The tests import the example pickers inside the browser and pass only IDs and viewport coordinates across the Playwright boundary.
 
 ## Release
 

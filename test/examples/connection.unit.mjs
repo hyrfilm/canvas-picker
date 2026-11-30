@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { selectPort } from '../../examples/connection-model.ts'
+import { moveNode, selectNode, selectPort } from '../../examples/connection-model.ts'
 
 const outlet = { id: 'output', kind: 'outlet', node: 1, x: 0, y: 0 }
 const sameNodeInlet = { id: 'same-node-input', kind: 'inlet', node: 1, x: 0, y: 0 }
@@ -32,4 +32,20 @@ test('empty space or a second click on the outlet clears the selection', () => {
     selectPort(state, target)
     assert.equal(state.source, undefined)
   }
+})
+
+test('selecting and moving a node keeps the cable attached to its port', () => {
+  const output = { ...outlet }
+  const node = { id: 'node-1-body', kind: 'body', x: 10, y: 20, inputs: [], outputs: [output] }
+  const state = { connections: [] }
+  selectPort(state, output)
+  selectPort(state, inlet)
+  selectNode(state, node)
+  moveNode(node, 35, 29)
+
+  assert.equal(state.selected, node)
+  assert.deepEqual({ x: node.x, y: node.y }, { x: 35, y: 29 })
+  assert.equal(state.connections[0].from, output)
+  assert.deepEqual({ x: output.x, y: output.y }, { x: 25, y: 9 })
+  assert.equal(state.connections[0].to, inlet)
 })

@@ -145,8 +145,10 @@ Open the Vite URL for the moving circles, node connector, picking playground, be
 
 Run `npm run test:examples` with Node.js 24 and Chrome. Set `CHROME_BIN` to use a local Chromium executable.
 
-- [Connector unit tests](test/examples/connection.unit.mjs) call the same selection logic as the canvas click handler. They check invalid connections, duplicate connections, and clearing a selection without launching a browser.
-- [Gallery Playwright tests](test/examples/gallery.e2e.mjs) open the real gallery and click shapes by their existing string keys or object IDs. They verify the on-page result, including after CSS resizing. The tests import the example pickers inside the browser and pass only IDs and viewport coordinates across the Playwright boundary.
+The [node connector](examples/node-connector.ts) is a widget example. A node body and its ports are separate picker targets with stable IDs. Body handlers select or move the node, while port handlers connect it to another node. Dragging updates the existing port objects, so connected cables follow and `picker.invalidate()` refreshes hit testing.
+
+- [Connector unit tests](test/examples/connection.unit.mjs) call the same selection logic as the canvas click handler. They check selection, movement, and connection rules without launching a browser.
+- [Gallery Playwright tests](test/examples/gallery.e2e.mjs) open the real gallery and click shapes by their existing string keys or object IDs. They verify a real click after CSS resizing and a real drag on a connected node. The tests import the example pickers inside the browser and pass only IDs and viewport coordinates across the Playwright boundary.
 
 ## Release
 

@@ -1,11 +1,11 @@
-import { createPicker, filled, type Point } from '../src/index.js'
-import { selectPort, type ConnectionState, type Port } from './connection-model.ts'
+import { createPicker, type Point } from '../src/index.js'
+import { moveNode, selectNode, selectPort, type ConnectionState, type NodeWidget, type Port } from './connection-model.ts'
 
 const canvas = document.querySelector<HTMLCanvasElement>('#connector-field')!
 const status = document.querySelector<HTMLOutputElement>('#connector-status')!
 const clear = document.querySelector<HTMLButtonElement>('#clear-connections')!
 const ctx = canvas.getContext('2d')!
-export const picker = createPicker<Port>(canvas, { canDrag: () => false })
+export const picker = createPicker<NodeWidget | Port>(canvas, { canDrag: target => target?.kind === 'body' })
 const dark = matchMedia('(prefers-color-scheme: dark)')
 const palette = ['#b5caaa', '#d8b78e', '#cba5a0', '#9dbfc0', '#b6afd0', '#9eabbf']
 
@@ -24,19 +24,29 @@ const nodes = slots.slice(0, randomInt(7, 12)).map((slot, nodeIndex) => {
       id: `node-${nodeIndex + 1}-${kind}-${portIndex + 1}`, node: slot, kind, x: 0, y: 0,
     }))
 
+  const widget: NodeWidget = {
+    id: `node-${nodeIndex + 1}-body`,
+    kind: 'body',
+    x: 0,
+    y: 0,
+    inputs: ports('inlet'),
+    outputs: ports('outlet'),
+  }
+
   return {
     slot,
+    widget,
     offsetX: Math.random() - .5,
     offsetY: Math.random() - .5,
     colour: palette[randomInt(0, palette.length - 1)],
-    body: new Path2D(),
-    inputs: ports('inlet'),
-    outputs: ports('outlet'),
   }
 })
 
 let width = 1, height = 1
-let hovered: Port | undefined
+let nodeWidth = 0
+const nodeHeight = 38
+let hovered: NodeWidget | Port | undefined
+let dragOrigin: Point | undefined
 let pointer: Point | undefined
 const state: ConnectionState = { connections: [] }
 
@@ -56,6 +66,22 @@ function cable(from: Point, to: Point, colour: string, preview = false) {
   ctx.setLineDash([])
 }
 
+function bodyPath(node: NodeWidget) {
+  const path = new Path2D()
+  path.roundRect(node.x - nodeWidth / 2, node.y - nodeHeight / 2, nodeWidth, nodeHeight, 9)
+  return path
+}
+
+for (const { widget } of nodes) {
+  picker.set(widget, ctx => ctx.fill(bodyPath(widget)))
+  for (const port of [...widget.inputs, ...widget.outputs]) {
+    picker.set(port, ctx => {
+      ctx.arc(port.x, port.y, 8, 0, Math.PI * 2)
+      ctx.fill()
+    })
+  }
+}
+
 function render() {
   const { source, connections } = state
   const wire = dark.matches ? '#9bc7ba' : '#416d62'
@@ -71,11 +97,13 @@ function render() {
 
   for (const node of nodes) {
     ctx.fillStyle = node.colour
-    ctx.fill(node.body)
-    ctx.lineWidth = 1
+    const body = bodyPath(node.widget)
+    ctx.fill(body)
+    ctx.lineWidth = state.selected === node.widget ? 3 : 1
     ctx.strokeStyle = edge
-    ctx.stroke(node.body)
-    for (const port of [...node.inputs, ...node.outputs]) {
+    ctx.stroke(body)
+    ctx.lineWidth = 1
+    for (const port of [...node.widget.inputs, ...node.widget.outputs]) {
       ctx.beginPath()
       ctx.arc(port.x, port.y, 4.5, 0, Math.PI * 2)
       ctx.fillStyle = port.kind === 'inlet' ? inletFill : edge
@@ -92,7 +120,7 @@ function render() {
       }
     }
   }
-  canvas.style.cursor = hovered ? 'pointer' : ''
+  canvas.style.cursor = dragOrigin ? 'grabbing' : hovered?.kind === 'body' ? 'grab' : hovered ? 'pointer' : ''
 }
 
 let resizeFrame = 0
@@ -120,23 +148,20 @@ function resize() {
   const columns = width >= 800 ? 4 : width >= 490 ? 3 : 2
   const cellWidth = width / columns
   const cellHeight = height / (12 / columns)
-  const nodeWidth = Math.min(138, cellWidth * .7)
-  const nodeHeight = 38
+  nodeWidth = Math.min(138, cellWidth * .7)
   for (const node of nodes) {
     const x = (node.slot % columns + .5) * cellWidth + node.offsetX * Math.min(38, cellWidth * .22)
     const y = (Math.floor(node.slot / columns) + .5) * cellHeight + node.offsetY * 25
-    node.body = new Path2D()
-    node.body.roundRect(x - nodeWidth / 2, y - nodeHeight / 2, nodeWidth, nodeHeight, 9)
-    for (const ports of [node.inputs, node.outputs]) {
+    node.widget.x = x
+    node.widget.y = y
+    for (const ports of [node.widget.inputs, node.widget.outputs]) {
       ports.forEach((port, i) => {
         port.x = x + (i - (ports.length - 1) / 2) * Math.min(19, nodeWidth / 5)
         port.y = y + (port.kind === 'inlet' ? -.5 : .5) * nodeHeight
-        const path = new Path2D()
-        path.arc(port.x, port.y, 8, 0, Math.PI * 2)
-        picker.set(port, filled(path))
       })
     }
   }
+  picker.invalidate()
   hovered = pointer = undefined
   render()
 }
@@ -144,7 +169,9 @@ function resize() {
 function updateStatus(message?: string) {
   const { source, connections } = state
   const count = connections.length
-  status.textContent = message ?? (source ? 'Choose an inlet on another node.' : `${count} connection${count === 1 ? '' : 's'}`)
+  const summary = `${count} connection${count === 1 ? '' : 's'}`
+  status.textContent = message ?? (source ? 'Choose an inlet on another node.'
+    : state.selected ? `Node ${state.selected.id.split('-')[1]} selected. ${summary}` : summary)
   clear.disabled = !count && !source
   render()
 }
@@ -153,10 +180,35 @@ picker.on('move', ({ target, x, y }) => { hovered = target; pointer = { x, y }; 
 canvas.addEventListener('pointerleave', () => { hovered = pointer = undefined; render() })
 picker.on('click', ({ target, x, y }) => {
   pointer = { x, y }
-  updateStatus(selectPort(state, target))
+  if (!target || target.kind === 'body') {
+    selectNode(state, target)
+    updateStatus()
+  } else {
+    updateStatus(selectPort(state, target))
+  }
 })
+picker.on('dragstart', ({ target }) => {
+  if (target?.kind !== 'body') return
+  dragOrigin = { x: target.x, y: target.y }
+  selectNode(state, target)
+  updateStatus()
+})
+picker.on('drag', ({ target, dx, dy }) => {
+  if (target?.kind !== 'body' || !dragOrigin) return
+  const x = Math.max(nodeWidth / 2, Math.min(width - nodeWidth / 2, dragOrigin.x + dx))
+  const y = Math.max(nodeHeight / 2 + 8, Math.min(height - nodeHeight / 2 - 8, dragOrigin.y + dy))
+  moveNode(target, x, y)
+  picker.invalidate()
+  render()
+})
+function stopDragging() {
+  dragOrigin = undefined
+  render()
+}
+picker.on('dragend', stopDragging)
+picker.on('dragcancel', stopDragging)
 canvas.addEventListener('keydown', event => {
-  if (event.key === 'Escape') { state.source = undefined; updateStatus() }
+  if (event.key === 'Escape') { selectNode(state, undefined); updateStatus() }
 })
 clear.addEventListener('click', () => { state.source = undefined; state.connections.length = 0; updateStatus() })
 dark.addEventListener('change', render)

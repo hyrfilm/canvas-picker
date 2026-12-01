@@ -11,5 +11,5 @@
     "outDir": "build/package",
     "types": []
   },
-  "include": ["src/index.ts", "src/index-buffer.ts", "src/testing.ts"]
+  "include": ["src/index.ts", "src/index-buffer.ts"]
 }

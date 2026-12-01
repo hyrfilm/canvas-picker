@@ -85,35 +85,29 @@ The default coordinate mapping handles borders, padding, `content-box`/`border-b
 
 TypeScript defaults to string IDs. Use `createPicker<MyNode>(canvas)` for model objects. Keys follow JavaScript `Map` equality (SameValueZero). Reuse the same object instance across renders, or use a stable primitive ID. Empty space returns `undefined`.
 
-## Finding shapes by ID
+## Finding a target
 
-Use the optional `@hyrfilm/canvas-picker/testing` entry point to resolve a target and find a point for browser automation. String targets are IDs by default. Supply `getId` to reuse IDs from model objects or to give individual controls a different name. IDs are resolved against the current registrations and must be unique within the picker.
-
-```ts
-import { createLookup, findClientPoint } from '@hyrfilm/canvas-picker/testing'
-
-const lookup = createLookup(picker, {
-  getId: target => typeof target === 'string' ? target : target.id,
-})
-
-// Expose this function from your app's browser test setup.
-function pointFor(id: string) {
-  const target = lookup.getTarget(id)
-  return target === undefined ? undefined : findClientPoint(picker, target)
-}
-```
-
-With Playwright, call that function inside the page, then use the returned coordinates with `page.mouse`.
+Pass a string to `picker.find` to match a registered string target or an object's string `id`. A predicate receives the registered target itself.
 
 ```ts
-const point = await page.evaluate(() => window.canvasTest.pointFor('reset'))
-if (!point) throw new Error('Reset control has no visible hit point')
-await page.mouse.click(point.x, point.y)
+const jack = picker.find('jack:lfo1.output')
+const cable = picker.find(target => target.kind === 'cable' && target.from === 'lfo1.output' && target.to === 'lfo1.rate')
 ```
 
-Here, `window.canvasTest` is an example bridge supplied by the app's test setup. Scroll the canvas into view before resolving a point and resolve again after layout or geometry changes.
+On a canvas-backed picker, the result is a whole viewport CSS pixel where the canvas receives input and picking hits the target. For Playwright, expose a function from the page's test setup and scroll the canvas into view before calling it.
 
-`findClientPoint` uses the default canvas coordinate mapping and checks that the canvas receives input at the candidate point. It returns `undefined` when it finds no usable pixel. Use `findPoint(picker, target)` for shape-space coordinates when supplying a custom `mapPoint` or using a picker without a DOM canvas. Both helpers search the current pick buffer by pixel and confirm candidates with the normal picker.
+```ts
+// In the page's test setup
+window.canvasTest = { pointFor: (id: string) => picker.find(id) }
+
+// In Playwright
+const { x, y } = await page.evaluate(() => window.canvasTest.pointFor('jack:lfo1.output'))
+await page.mouse.click(x, y)
+```
+
+On a picker created with `{ width, height }`, the result is in shape coordinates and can go straight into `picker.pick(x, y)`. Both forms use the current shapes, draw order and transform. Resolve the point again after scrolling, resizing or moving a shape.
+
+`find` throws distinct errors for a missing target, an ambiguous match, and a matched target with no visible hit point. Viewport lookup uses the default canvas mapping. A canvas with a custom `mapPoint(event)` reports an error because that callback supplies only the mapping from input to shape coordinates.
 
 ## Lower-level picking
 

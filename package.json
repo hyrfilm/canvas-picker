@@ -49,10 +49,6 @@
       "types": "./build/package/index.d.ts",
       "import": "./build/package/index.js"
     },
-    "./testing": {
-      "types": "./build/package/testing.d.ts",
-      "import": "./build/package/testing.js"
-    },
     "./index-buffer": {
       "types": "./build/package/index-buffer.d.ts",
       "import": "./build/package/index-buffer.js"

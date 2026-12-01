@@ -14,6 +14,7 @@ export default defineConfig({
       include: [
         'src/color-index.ts',
         'src/coordinates.ts',
+        'src/find.ts',
         'src/gesture.ts',
         'src/hover.ts',
         'src/index-buffer.ts',

@@ -2,6 +2,7 @@
 // Each example uses its own canvas and picker. They share only the visible shapes.
 import { createIndexPicker } from '../src/index-buffer.js'
 import { createPicker, filled } from '../src/index.js'
+import { exposePointFor } from './test-bridge.ts'
 
 const rectangle = new Path2D()
 rectangle.rect(20, 25, 80, 70)
@@ -49,6 +50,7 @@ function drawShapes(canvas: HTMLCanvasElement) {
   drawShapes(canvas)
 
   const ids = createPicker(canvas)
+  exposePointFor(canvas, ids)
   ids.set('rectangle', filled(rectangle))
   ids.set('circle', filled(circle))
 

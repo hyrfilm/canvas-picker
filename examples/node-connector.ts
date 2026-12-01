@@ -1,15 +1,16 @@
-import { createPicker, filled, type Point } from '../src/index.js'
+import { createPicker, type Point } from '../src/index.js'
+import { createConnector } from './connection-model.ts'
+import { bodyPath, createNode, registerNode, type NodeWidget, type Port } from './node-widget.ts'
+import { exposePointFor } from './test-bridge.ts'
 
 const canvas = document.querySelector<HTMLCanvasElement>('#connector-field')!
 const status = document.querySelector<HTMLOutputElement>('#connector-status')!
 const clear = document.querySelector<HTMLButtonElement>('#clear-connections')!
 const ctx = canvas.getContext('2d')!
-const picker = createPicker<Port>(canvas, { canDrag: () => false })
+const picker = createPicker<NodeWidget | Port>(canvas, { canDrag: target => target.kind === 'body' })
+exposePointFor(canvas, picker)
 const dark = matchMedia('(prefers-color-scheme: dark)')
 const palette = ['#b5caaa', '#d8b78e', '#cba5a0', '#9dbfc0', '#b6afd0', '#9eabbf']
-
-type Port = Point & { node: number; kind: 'inlet' | 'outlet' }
-type Connection = { from: Port; to: Port }
 
 const randomInt = (min: number, max: number) => min + Math.floor(Math.random() * (max - min + 1))
 const slots = Array.from({ length: 12 }, (_, i) => i)
@@ -20,26 +21,18 @@ for (let i = slots.length - 1; i > 0; i--) {
   slots[j] = slot
 }
 
-const nodes = slots.slice(0, randomInt(7, 12)).map(slot => {
-  const ports = (kind: Port['kind']): Port[] =>
-    Array.from({ length: randomInt(1, 5) }, () => ({ node: slot, kind, x: 0, y: 0 }))
-
-  return {
-    slot,
-    offsetX: Math.random() - .5,
-    offsetY: Math.random() - .5,
-    colour: palette[randomInt(0, palette.length - 1)],
-    body: new Path2D(),
-    inputs: ports('inlet'),
-    outputs: ports('outlet'),
-  }
-})
-
+const nodes = slots.slice(0, randomInt(7, 12)).map((slot, i) => ({
+  slot,
+  widget: createNode(i + 1, randomInt(1, 5), randomInt(1, 5)),
+  offsetX: Math.random() - .5,
+  offsetY: Math.random() - .5,
+  colour: palette[randomInt(0, palette.length - 1)],
+}))
+const widgets = nodes.map(node => node.widget)
+const ports = widgets.flatMap(node => [...node.inputs, ...node.outputs])
+const connector = createConnector(widgets)
 let width = 1, height = 1
-let source: Port | undefined
-let hovered: Port | undefined
 let pointer: Point | undefined
-const connections: Connection[] = []
 
 function cable(from: Point, to: Point, colour: string, preview = false) {
   // Longer cables hang lower. The handles leave the outlet downwards and
@@ -58,12 +51,14 @@ function cable(from: Point, to: Point, colour: string, preview = false) {
 }
 
 function render() {
+  const { source, connections } = connector
   const wire = dark.matches ? '#9bc7ba' : '#416d62'
   const edge = dark.matches ? '#1d2b28' : '#46564e'
   const inletFill = dark.matches ? '#eef5ef' : '#fbfaf6'
   ctx.clearRect(0, 0, width, height)
 
   for (const { from, to } of connections) cable(from, to, wire)
+  const hovered = ports.find(port => port.hovered)
   if (source && pointer) {
     const end = hovered?.kind === 'inlet' && hovered.node !== source.node ? hovered : pointer
     cable(source, end, wire, true)
@@ -71,18 +66,20 @@ function render() {
 
   for (const node of nodes) {
     ctx.fillStyle = node.colour
-    ctx.fill(node.body)
-    ctx.lineWidth = 1
+    const body = bodyPath(node.widget)
+    ctx.fill(body)
+    ctx.lineWidth = node.widget.selected ? 3 : 1
     ctx.strokeStyle = edge
-    ctx.stroke(node.body)
-    for (const port of [...node.inputs, ...node.outputs]) {
+    ctx.stroke(body)
+    ctx.lineWidth = 1
+    for (const port of [...node.widget.inputs, ...node.widget.outputs]) {
       ctx.beginPath()
       ctx.arc(port.x, port.y, 4.5, 0, Math.PI * 2)
       ctx.fillStyle = port.kind === 'inlet' ? inletFill : edge
       ctx.strokeStyle = edge
       ctx.fill()
       ctx.stroke()
-      if (port === source || port === hovered) {
+      if (port === source || port.hovered) {
         ctx.beginPath()
         ctx.arc(port.x, port.y, 7.5, 0, Math.PI * 2)
         ctx.strokeStyle = wire
@@ -92,7 +89,8 @@ function render() {
       }
     }
   }
-  canvas.style.cursor = hovered ? 'pointer' : ''
+  canvas.style.cursor = widgets.some(node => node.dragging) ? 'grabbing'
+    : hovered ? 'pointer' : widgets.some(node => node.hovered) ? 'grab' : ''
 }
 
 let resizeFrame = 0
@@ -121,54 +119,74 @@ function resize() {
   const cellWidth = width / columns
   const cellHeight = height / (12 / columns)
   const nodeWidth = Math.min(138, cellWidth * .7)
-  const nodeHeight = 38
   for (const node of nodes) {
     const x = (node.slot % columns + .5) * cellWidth + node.offsetX * Math.min(38, cellWidth * .22)
     const y = (Math.floor(node.slot / columns) + .5) * cellHeight + node.offsetY * 25
-    node.body = new Path2D()
-    node.body.roundRect(x - nodeWidth / 2, y - nodeHeight / 2, nodeWidth, nodeHeight, 9)
-    for (const ports of [node.inputs, node.outputs]) {
-      ports.forEach((port, i) => {
-        port.x = x + (i - (ports.length - 1) / 2) * Math.min(19, nodeWidth / 5)
-        port.y = y + (port.kind === 'inlet' ? -.5 : .5) * nodeHeight
-        const path = new Path2D()
-        path.arc(port.x, port.y, 8, 0, Math.PI * 2)
-        picker.set(port, filled(path))
-      })
-    }
+    Object.assign(node.widget.frame, { x, y, width: nodeWidth })
   }
-  hovered = pointer = undefined
+  picker.invalidate()
+  pointer = undefined
   render()
 }
 
 function updateStatus(message?: string) {
+  const { selected, source, connections } = connector
   const count = connections.length
-  status.textContent = message ?? (source ? 'Choose an inlet on another node.' : `${count} connection${count === 1 ? '' : 's'}`)
+  const summary = `${count} connection${count === 1 ? '' : 's'}`
+  status.textContent = message ?? (source ? 'Choose an inlet on another node.'
+    : selected ? `Node ${selected.number} selected. ${summary}` : summary)
   clear.disabled = !count && !source
   render()
 }
 
-picker.on('move', ({ target, x, y }) => { hovered = target; pointer = { x, y }; render() })
-canvas.addEventListener('pointerleave', () => { hovered = pointer = undefined; render() })
-picker.on('click', ({ target, x, y }) => {
-  pointer = { x, y }
-  if (!target) source = undefined
-  else if (target.kind === 'outlet') source = source === target ? undefined : target
-  else if (source) {
-    if (source.node === target.node) {
-      updateStatus('Choose an inlet on a different node.')
-      return
-    }
-    const from = source
-    if (!connections.some(connection => connection.from === from && connection.to === target)) connections.push({ from, to: target })
-    source = undefined
+for (const node of widgets) {
+  registerNode(picker, node)
+  picker.on(node, 'enter', () => node.send('enter'))
+  picker.on(node, 'leave', () => node.send('leave'))
+  picker.on(node, 'click', () => { connector.select(node); updateStatus() })
+  picker.on(node, 'dragstart', () => {
+    connector.select(node)
+    node.send('dragstart')
+    updateStatus()
+  })
+  picker.on(node, 'drag', ({ dx, dy }) => {
+    node.drag(dx, dy, { width, height })
+    picker.invalidate()
+  })
+  // Both events go back to the node that started the drag, even on release outside it.
+  const release = () => { node.send('release'); render() }
+  picker.on(node, 'dragend', release)
+  picker.on(node, 'dragcancel', release)
+
+  for (const outlet of node.outputs) {
+    picker.on(outlet, 'click', ({ x, y }) => {
+      pointer = { x, y }
+      connector.chooseOutlet(outlet)
+      updateStatus()
+    })
   }
+  for (const inlet of node.inputs) {
+    picker.on(inlet, 'click', () => {
+      const result = connector.chooseInlet(inlet)
+      updateStatus(result === 'same-node' ? 'Choose an inlet on a different node.' : undefined)
+    })
+  }
+}
+for (const port of ports) {
+  picker.on(port, 'enter', () => { port.hovered = true })
+  picker.on(port, 'leave', () => { port.hovered = false })
+}
+
+// The preview follows the pointer across every target and the background.
+picker.on('move', ({ x, y }) => { pointer = { x, y }; render() })
+canvas.addEventListener('pointerleave', () => { pointer = undefined; render() })
+function clearSelection() {
+  connector.select()
   updateStatus()
-})
-canvas.addEventListener('keydown', event => {
-  if (event.key === 'Escape') { source = undefined; updateStatus() }
-})
-clear.addEventListener('click', () => { source = undefined; connections.length = 0; updateStatus() })
+}
+picker.on(undefined, 'click', clearSelection)
+canvas.addEventListener('keydown', event => { if (event.key === 'Escape') clearSelection() })
+clear.addEventListener('click', () => { connector.clear(); updateStatus() })
 dark.addEventListener('change', render)
 
 new ResizeObserver(() => {

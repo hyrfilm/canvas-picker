@@ -66,7 +66,8 @@ h3 { font-size: 16px; font-weight: 600; }
   background: #172321;
   outline: 1px solid #3c5047;
 }
-#circle-field, #connector-field { touch-action: pan-y; }
+#circle-field { touch-action: pan-y; }
+#connector-field { touch-action: none; }
 
 main { max-width: 1216px; margin: auto; padding: 0 var(--gutter) 56px; }
 .example { padding-block: clamp(30px, 6vw, 68px); border-bottom: 1px solid var(--line); }

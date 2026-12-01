@@ -135,6 +135,14 @@ Open the Vite URL for the moving circles, node connector, picking playground, be
 
 `npm test` runs the Chromium tests. Set `CHROME_BIN` to use a local Chromium executable. `npm run build` builds the gallery into `dist/`. `npm run build:package` emits the library and its declarations into `build/package/`. Packing or publishing runs the package build automatically.
 
+## Testing the examples
+
+In the [node connector](examples/node-connector.ts), each [node widget](examples/node-widget.ts) keeps its own interaction state and drag origin. The nodes share one transition table. The picker routes body and port events directly to their handlers. The connector coordinates selection and patching across nodes. Cable endpoints reference the ports, whose positions follow their node.
+
+- Run `node --test test/examples/connection.unit.mjs` with Node.js 24 to test selection, leaving and re-entering during a drag, bounded movement and patching. These tests run without a DOM or a canvas.
+- `npm test` includes a [size-only picker test](test/examples/node-picking.test.ts) in Chromium. It registers the gallery's actual shapes and checks that a port wins over its node body, including after the node moves.
+- `npm run test:examples` runs the Node tests and [two Playwright tests](test/examples/gallery.e2e.mjs) against the built gallery. The page exposes `canvas.pointFor(id)` when opened with `?e2e=1`. The tests use it to click CSS-scaled shapes and drag a connected node. Set `CHROME_BIN` to select a local Chromium executable.
+
 ## Release
 
 - In GitHub Settings → Pages, choose **GitHub Actions** as the source. The Pages workflow deploys the gallery on pushes to `main`.

@@ -10,7 +10,7 @@ export { canvasPoint }
 export type { Shape, PickingOptions, PickOptions, EventType, Handler, PickerEvent, Point, ClientPoint, Size }
 
 type Key = {} | null
-type TargetPredicate = (target: T) => boolean;
+type TargetPredicate<T> = (target: T) => boolean
 
 export interface Picker<T> {
   set(target: T, shape: Shape): void
@@ -18,7 +18,7 @@ export interface Picker<T> {
   clear(): void
   invalidate(): void
   pick(x: number, y: number, options?: PickOptions<T>): T | undefined
-  find(id: string | TargetPredicate): Point
+  find(id: string | TargetPredicate<T>): Point
   resize(width: number, height: number): void
   setTransform(matrix: DOMMatrix2DInit): void
   drawBuffer(ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D): void

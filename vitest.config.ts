@@ -1,10 +1,6 @@
 import { defineConfig } from 'vitest/config'
 import { playwright } from '@vitest/browser-playwright'
-import { existsSync } from 'node:fs'
-import { delimiter, join } from 'node:path'
-
-const executablePath = process.env.CHROME_BIN ?? process.env.PATH
-  ?.split(delimiter).map(dir => join(dir, 'google-chrome')).find(path => existsSync(path))
+import { chromeLaunchOptions } from './test/chrome.mjs'
 
 export default defineConfig({
   test: {
@@ -14,6 +10,7 @@ export default defineConfig({
       include: [
         'src/color-index.ts',
         'src/coordinates.ts',
+        'src/find.ts',
         'src/gesture.ts',
         'src/hover.ts',
         'src/index-buffer.ts',
@@ -27,7 +24,7 @@ export default defineConfig({
     browser: {
       enabled: true,
       headless: true,
-      provider: playwright({ launchOptions: executablePath ? { executablePath } : { channel: 'chrome' } }),
+      provider: playwright({ launchOptions: chromeLaunchOptions }),
       instances: [{ browser: 'chromium' }],
     },
   },

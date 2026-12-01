@@ -1,6 +1,7 @@
 import type { Shape } from './color-index.js'
 import { canvasPoint, type ClientPoint, type Point, type Size } from './coordinates.js'
-import { registerLookup } from './lookup-access.js'
+import { findHitPoint } from './find.js'
+import { sameKey } from './hover.js'
 import { createPointerTracker, type EventType, type Handler, type PickerEvent } from './pointer.js'
 import { createRegistry, type PickingOptions, type PickOptions } from './registry.js'
 
@@ -16,6 +17,8 @@ export interface Picker<T> {
   clear(): void
   invalidate(): void
   pick(x: number, y: number, options?: PickOptions<T>): T | undefined
+  /** A verified viewport point on a canvas, or a shape-space point on a size-only picker. */
+  find(query: string | ((target: T) => boolean)): Point
   resize(width: number, height: number): void
   setTransform(matrix: DOMMatrix2DInit): void
   drawBuffer(ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D): void
@@ -49,6 +52,7 @@ export function createPicker<T extends Key = string>(source: HTMLCanvasElement |
   const registry = createRegistry<T>(width, height, isCanvas ? options : source)
   let matrix = new DOMMatrix()
   let inverse = matrix.inverse()
+  let disposed = false
 
   const picker: Picker<T> = {
     set: registry.set,
@@ -60,6 +64,15 @@ export function createPicker<T extends Key = string>(source: HTMLCanvasElement |
       const pixel = matrix.transformPoint({ x, y })
       if (!(pixel.x >= 0 && pixel.y >= 0 && pixel.x < registry.width && pixel.y < registry.height)) return undefined
       return registry.pick(pixel.x, pixel.y, opts?.ignore)
+    },
+    find(query) {
+      if (disposed) throw new Error('Picker has been disposed')
+      if (options.mapPoint) throw new Error('Cannot find a viewport point for a custom mapPoint')
+      return registry.find(query, (ctx, index, target) =>
+        findHitPoint(ctx, index, canvas, (x, y) => {
+          const shape = inverse.transformPoint({ x, y })
+          if (sameKey(picker.pick(shape.x, shape.y), target)) return { x: shape.x, y: shape.y }
+        }))
     },
     resize(w, h) {
       registry.resize(dimension(w), dimension(h))
@@ -75,25 +88,12 @@ export function createPicker<T extends Key = string>(source: HTMLCanvasElement |
       registry.setTransform(next)
     },
   }
-  function findPoint(target: T): Point | undefined {
-    return registry.findPixel(target, (x, y) => {
-      const hit = registry.pick(x, y)
-      if (hit === target || Object.is(hit, target)) {
-        const { x: shapeX, y: shapeY } = inverse.transformPoint({ x, y })
-        return { x: shapeX, y: shapeY }
-      }
-    })
-  }
-
-  if (!canvas) {
-    registerLookup(picker, { targets: registry.targets, findPoint, findClientPoint: () => undefined })
-    return picker
-  }
+  if (!canvas) return picker
 
   const threshold = options.dragThreshold ?? 5
   if (!Number.isFinite(threshold) || threshold < 0) throw new RangeError('Invalid drag threshold')
 
-  function point(event: ClientPoint): Point {
+  function point(event: MouseEvent): Point {
     const mapped = options.mapPoint
       ? options.mapPoint(event as PointerEvent)
       : inverse.transformPoint(canvasPoint(canvas!, event, registry.width, registry.height))
@@ -111,7 +111,6 @@ export function createPicker<T extends Key = string>(source: HTMLCanvasElement |
     threshold,
     options.canDrag,
   )
-  let disposed = false
 
   function dispatch(event: PickerEvent<T>, local = targeted.get(event.target)) {
     // Snapshot both groups before callbacks can register further listeners.
@@ -198,33 +197,5 @@ export function createPicker<T extends Key = string>(source: HTMLCanvasElement |
       return off
     },
   }
-  registerLookup(interactive, {
-    targets: registry.targets,
-    findPoint,
-    findClientPoint(target) {
-      if (disposed) return undefined
-      if (options.mapPoint) throw new Error('Use findPoint with a custom mapPoint')
-      const rect = canvas.getBoundingClientRect()
-      const start = canvasPoint(canvas, { clientX: rect.left, clientY: rect.top }, registry)
-      const end = canvasPoint(canvas, { clientX: rect.right, clientY: rect.bottom }, registry)
-      const scaleX = rect.width / (end.x - start.x)
-      const scaleY = rect.height / (end.y - start.y)
-      if (!Number.isFinite(scaleX) || !Number.isFinite(scaleY)) return undefined
-
-      return registry.findPixel(target, (x, y) => {
-        // Browsers can drop fractional coordinates on click events.
-        // Verify the same whole CSS pixel the click handler will receive.
-        const clientX = Math.round(rect.left + (x - start.x) * scaleX)
-        const clientY = Math.round(rect.top + (y - start.y) * scaleY)
-        const root = canvas.getRootNode()
-        const hitElement = root instanceof ShadowRoot ? root.elementFromPoint(clientX, clientY)
-          : canvas.ownerDocument.elementFromPoint(clientX, clientY)
-        if (hitElement !== canvas) return undefined
-        const shape = point({ clientX, clientY })
-        const hit = picker.pick(shape.x, shape.y)
-        if (hit === target || Object.is(hit, target)) return { x: clientX, y: clientY }
-      })
-    },
-  })
   return interactive
 }

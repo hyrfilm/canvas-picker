@@ -1,51 +1,100 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { moveNode, selectNode, selectPort } from '../../examples/connection-model.ts'
+import { createConnector } from '../../examples/connection-model.ts'
+import { createNode } from '../../examples/node-widget.ts'
 
-const outlet = { id: 'output', kind: 'outlet', node: 1, x: 0, y: 0 }
-const sameNodeInlet = { id: 'same-node-input', kind: 'inlet', node: 1, x: 0, y: 0 }
-const inlet = { id: 'input', kind: 'inlet', node: 2, x: 0, y: 0 }
+function patch() {
+  const oscillator = createNode(1, 1, 1)
+  const filter = createNode(2, 1, 1)
+  return { oscillator, filter, connector: createConnector([oscillator, filter]) }
+}
 
-test('a same-node inlet leaves the outlet selected', () => {
-  const state = { connections: [] }
-  selectPort(state, outlet)
-  assert.equal(selectPort(state, sameNodeInlet), 'Choose an inlet on a different node.')
-  assert.equal(state.source, outlet)
-  assert.deepEqual(state.connections, [])
+test('releasing a drag outside preserves selection until another node is selected', () => {
+  const { oscillator, filter, connector } = patch()
+  oscillator.send('enter')
+  connector.select(oscillator)
+  oscillator.send('dragstart')
+  oscillator.send('leave')
+  filter.send('enter')
+  assert.ok(oscillator.dragging)
+  assert.equal(oscillator.hovered, false)
+  oscillator.send('release')
+  assert.equal(oscillator.dragging, false)
+  assert.equal(oscillator.hovered, false)
+  assert.equal(connector.selected, oscillator)
+  connector.select(filter)
+  assert.equal(oscillator.selected, false)
+  assert.equal(connector.selected, filter)
+  connector.select()
+  assert.equal(filter.selected, false)
+  assert.ok(filter.hovered)
 })
 
-test('connecting the same ports twice creates one connection', () => {
-  const state = { connections: [] }
-  for (let repetition = 0; repetition < 2; repetition++) {
-    selectPort(state, outlet)
-    assert.equal(selectPort(state, inlet), undefined)
-    assert.equal(state.source, undefined)
-  }
-  assert.deepEqual(state.connections, [{ from: outlet, to: inlet }])
+test('re-entering during a drag restores hover on release', () => {
+  const node = createNode(1, 1, 1)
+  node.send('dragstart')
+  node.send('enter')
+  node.send('leave')
+  node.send('enter')
+  node.send('release')
+  assert.ok(node.hovered)
+  assert.ok(node.selected)
+  assert.equal(node.dragging, false)
 })
 
-test('empty space or a second click on the outlet clears the selection', () => {
-  const state = { connections: [] }
-  for (const target of [undefined, outlet]) {
-    selectPort(state, outlet)
-    assert.equal(state.source, outlet)
-    selectPort(state, target)
-    assert.equal(state.source, undefined)
-  }
+test('a same-node inlet keeps the outlet armed and a repeated patch keeps just one cable', () => {
+  const { oscillator, filter, connector } = patch()
+  const [outlet] = oscillator.outputs
+  const [inlet] = filter.inputs
+  connector.chooseOutlet(outlet)
+  assert.equal(connector.chooseInlet(oscillator.inputs[0]), 'same-node')
+  assert.equal(connector.source, outlet)
+  assert.deepEqual(connector.connections, [])
+  connector.chooseInlet(inlet)
+  assert.equal(connector.source, undefined)
+  connector.chooseOutlet(outlet)
+  connector.chooseInlet(inlet)
+  assert.deepEqual(connector.connections, [{ from: outlet, to: inlet }])
 })
 
-test('selecting and moving a node keeps the cable attached to its port', () => {
-  const output = { ...outlet }
-  const node = { id: 'node-1-body', kind: 'body', x: 10, y: 20, inputs: [], outputs: [output] }
-  const state = { connections: [] }
-  selectPort(state, output)
-  selectPort(state, inlet)
-  selectNode(state, node)
-  moveNode(node, 35, 29)
+test('a second outlet click, background selection, and clear each cancel a pending patch', () => {
+  const { oscillator, filter, connector } = patch()
+  const [outlet] = oscillator.outputs
+  connector.chooseOutlet(outlet)
+  connector.chooseOutlet(outlet)
+  assert.equal(connector.source, undefined)
+  connector.chooseOutlet(outlet)
+  connector.select()
+  connector.chooseInlet(filter.inputs[0])
+  assert.deepEqual(connector.connections, [])
 
-  assert.equal(state.selected, node)
-  assert.deepEqual({ x: node.x, y: node.y }, { x: 35, y: 29 })
-  assert.equal(state.connections[0].from, output)
-  assert.deepEqual({ x: output.x, y: output.y }, { x: 25, y: 9 })
-  assert.equal(state.connections[0].to, inlet)
+  connector.select(oscillator)
+  connector.chooseOutlet(outlet)
+  connector.chooseInlet(filter.inputs[0])
+  connector.chooseOutlet(outlet)
+  connector.clear()
+  assert.equal(connector.source, undefined)
+  assert.deepEqual(connector.connections, [])
+  assert.equal(connector.selected, oscillator)
+})
+
+test('drag deltas use the original position, clamp to the stage and carry connected endpoints', () => {
+  const { oscillator, filter, connector } = patch()
+  Object.assign(oscillator.frame, { x: 80, y: 60, width: 40 })
+  const stage = { width: 200, height: 120 }
+  connector.chooseOutlet(oscillator.outputs[0])
+  connector.chooseInlet(filter.inputs[0])
+  const [cable] = connector.connections
+  oscillator.send('dragstart')
+  oscillator.drag(12, 4, stage)
+  oscillator.send('dragstart') // a repeated start keeps the same origin
+  oscillator.drag(20, 10, stage)
+  assert.deepEqual([oscillator.frame.x, oscillator.frame.y], [100, 70])
+  assert.deepEqual([cable.from.x, cable.from.y], [100, 89])
+  oscillator.drag(200, -200, stage)
+  assert.deepEqual([oscillator.frame.x, oscillator.frame.y], [180, 27])
+  oscillator.send('release')
+  oscillator.drag(0, 0, stage)
+  assert.deepEqual([cable.from.x, cable.from.y], [180, 46])
+  assert.equal(cable.to, filter.inputs[0])
 })

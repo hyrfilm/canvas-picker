@@ -1,5 +1,7 @@
 import type { Shape } from './color-index.js'
 import { canvasPoint, type ClientPoint, type Point, type Size } from './coordinates.js'
+import { findHitPoint } from './find.js'
+import { sameKey } from './hover.js'
 import { createPointerTracker, type EventType, type Handler, type PickerEvent } from './pointer.js'
 import { createRegistry, type PickingOptions, type PickOptions } from './registry.js'
 
@@ -8,6 +10,7 @@ export { canvasPoint }
 export type { Shape, PickingOptions, PickOptions, EventType, Handler, PickerEvent, Point, ClientPoint, Size }
 
 type Key = {} | null
+type TargetPredicate = (target: T) => boolean;
 
 export interface Picker<T> {
   set(target: T, shape: Shape): void
@@ -15,6 +18,7 @@ export interface Picker<T> {
   clear(): void
   invalidate(): void
   pick(x: number, y: number, options?: PickOptions<T>): T | undefined
+  find(id: string | TargetPredicate): Point
   resize(width: number, height: number): void
   setTransform(matrix: DOMMatrix2DInit): void
   drawBuffer(ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D): void
@@ -48,6 +52,7 @@ export function createPicker<T extends Key = string>(source: HTMLCanvasElement |
   const registry = createRegistry<T>(width, height, isCanvas ? options : source)
   let matrix = new DOMMatrix()
   let inverse = matrix.inverse()
+  let disposed = false
 
   const picker: Picker<T> = {
     set: registry.set,
@@ -59,6 +64,15 @@ export function createPicker<T extends Key = string>(source: HTMLCanvasElement |
       const pixel = matrix.transformPoint({ x, y })
       if (!(pixel.x >= 0 && pixel.y >= 0 && pixel.x < registry.width && pixel.y < registry.height)) return undefined
       return registry.pick(pixel.x, pixel.y, opts?.ignore)
+    },
+    find(query) {
+      if (disposed) throw new Error('Picker has been disposed')
+      if (options.mapPoint) throw new Error('Cannot find a viewport point for a custom mapPoint')
+      return registry.find(query, (ctx, index, target) =>
+        findHitPoint(ctx, index, canvas, (x, y) => {
+          const shape = inverse.transformPoint({ x, y })
+          if (sameKey(picker.pick(shape.x, shape.y), target)) return { x: shape.x, y: shape.y }
+        }))
     },
     resize(w, h) {
       registry.resize(dimension(w), dimension(h))
@@ -97,7 +111,6 @@ export function createPicker<T extends Key = string>(source: HTMLCanvasElement |
     threshold,
     options.canDrag,
   )
-  let disposed = false
 
   function dispatch(event: PickerEvent<T>, local = targeted.get(event.target)) {
     // Snapshot both groups before callbacks can register further listeners.

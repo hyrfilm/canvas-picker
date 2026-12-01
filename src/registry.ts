@@ -6,6 +6,7 @@ import {
   type InternalIndexPicker,
   type Shape,
 } from './color-index.js'
+import type { Point } from './coordinates.js'
 
 export interface PickingOptions {
   verify?: boolean
@@ -145,6 +146,29 @@ export function createRegistry<T>(
       if (!entry) return undefined
       if (!verify) return entry[0]
       return target.coverage(entry[1], x, y) >= 128 ? entry[0] : undefined
+    },
+
+    find(
+      query: string | ((target: T) => boolean),
+      locate: (ctx: OffscreenCanvasRenderingContext2D, index: number, target: T) => Point | undefined,
+    ): Point {
+      const label = typeof query === 'string' ? JSON.stringify(query) : 'the predicate'
+      const matches = typeof query === 'function' ? query : (target: T) =>
+        target === query || (typeof target === 'object' && target !== null && 'id' in target && target.id === query)
+      let match: T | undefined
+      let index = 0
+      let slot = 0
+      for (const target of shapes.keys()) {
+        slot++
+        if (!matches(target)) continue
+        if (match !== undefined) throw new Error(`Multiple picker targets match ${label}`)
+        match = target
+        index = Math.imul(slot, SCRAMBLE) & INDEX_MASK
+      }
+      if (match === undefined) throw new Error(`No picker target matches ${label}`)
+      const point = locate(redraw().ctx, index, match)
+      if (!point) throw new Error(`Picker target matching ${label} has no visible hit point`)
+      return point
     },
 
     // Release offscreen canvas backing stores on disposal.

@@ -85,6 +85,30 @@ The default coordinate mapping handles borders, padding, `content-box`/`border-b
 
 TypeScript defaults to string IDs. Use `createPicker<MyNode>(canvas)` for model objects. Keys follow JavaScript `Map` equality (SameValueZero). Reuse the same object instance across renders, or use a stable primitive ID. Empty space returns `undefined`.
 
+## Finding a target
+
+Pass a string to `picker.find` to match a registered string target or an object's string `id`. A predicate receives the registered target itself.
+
+```ts
+const jack = picker.find('jack:lfo1.output')
+const cable = picker.find(target => target.kind === 'cable' && target.from === 'lfo1.output' && target.to === 'lfo1.rate')
+```
+
+On a canvas-backed picker, the result is a whole viewport CSS pixel where the canvas receives input and picking hits the target. For Playwright, expose a function from the page's test setup and scroll the canvas into view before calling it.
+
+```ts
+// In the page's test setup
+window.canvasTest = { pointFor: (id: string) => picker.find(id) }
+
+// In Playwright
+const { x, y } = await page.evaluate(() => window.canvasTest.pointFor('jack:lfo1.output'))
+await page.mouse.click(x, y)
+```
+
+On a picker created with `{ width, height }`, the result is in shape coordinates and can go straight into `picker.pick(x, y)`. Both forms use the current shapes, draw order and transform. Resolve the point again after scrolling, resizing or moving a shape.
+
+`find` throws distinct errors for a missing target, an ambiguous match, and a matched target with no visible hit point. Viewport lookup uses the default canvas mapping. A canvas with a custom `mapPoint(event)` reports an error because that callback supplies only the mapping from input to shape coordinates.
+
 ## Lower-level picking
 
 Import `createIndexPicker` and `canvasPoint` from `@hyrfilm/canvas-picker/index-buffer` for direct numeric-index drawing and pixel reads:

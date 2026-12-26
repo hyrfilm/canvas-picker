@@ -143,8 +143,4 @@ In the [node connector](examples/node-connector.ts), each [node widget](examples
 - `npm test` includes a [size-only picker test](test/examples/node-picking.test.ts) in Chromium. It registers the gallery's actual shapes and checks that a port wins over its node body, including after the node moves.
 - `npm run test:examples` runs the Node tests and [two Playwright tests](test/examples/gallery.e2e.mjs) against the built gallery. The page exposes `canvas.pointFor(id)` when opened with `?e2e=1`. The tests use it to click CSS-scaled shapes and drag a connected node. Set `CHROME_BIN` to select a local Chromium executable.
 
-## Release
 
-- In GitHub Settings → Pages, choose **GitHub Actions** as the source. The Pages workflow deploys the gallery on pushes to `main`.
-- For the first npm release, run `npm publish --access public` from a verified checkout after signing in to npm. Once the package exists, configure an npm trusted publisher for `hyrfilm/canvas-picker` with the workflow filename `publish-npm.yml`. [npm trusted publishing](https://docs.npmjs.com/trusted-publishers/)
-- For subsequent versions, update the manifest and lockfile together with `npm version <version> --no-git-tag-version`. Tag that commit `v<version>` and publish a GitHub Release for the tag to build, test, and publish to npm.
